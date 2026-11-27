@@ -7,6 +7,7 @@ data, changes the snap configuration, or adds an extra undo step.
 import math
 import re
 import bpy
+import bmesh
 import blf
 import gpu
 from bpy_extras import view3d_utils
@@ -54,6 +55,28 @@ class Session:
 		self.center = ctx.pivot(context, self.items)
 		self.display_center = self.center
 		p = settings.preferences(context)
+		self.easy_flattening = p.easy_flattening and kind == 'SCALE' and 0 <= axis < 3
+		self.scale_clamped = False
+		operators = context.window_manager.operators
+		self.previous_operator = operators[-1].as_pointer() if operators else None
+		if self.easy_flattening:
+			center = view3d_utils.location_3d_to_region_2d(self.region, context.region_data, self.center)
+			self.scale_start = Vector(mouse) - center
+			self.scale_input, self.scale_mouse = self.scale_start.copy(), Vector(mouse)
+		self.flatten_meshes, self.flatten_objects = [], []
+		self.flatten_proportional = False
+		if self.easy_flattening:
+			if self.mode == 'EDIT_MESH' and context.tool_settings.use_proportional_edit:
+				self.flatten_proportional = True
+				self.flatten_meshes = [(ob, [(v, v.co.copy()) for v in bm.verts])
+					for ob, bm in zip(context.objects_in_mode_unique_data, self.items.bmeshes)]
+			elif self.mode in {'OBJECT', 'POSE'}:
+				self.flatten_proportional = self.mode == 'OBJECT' and context.tool_settings.use_proportional_edit_objects
+				owners = (context.selected_pose_bones if self.mode == 'POSE' else context.view_layer.objects
+					if self.flatten_proportional else context.selected_editable_objects)
+				self.flatten_objects = [(owner, {name: tuple(getattr(owner, name)) for name in
+					('location', 'scale', 'rotation_euler', 'rotation_quaternion', 'rotation_axis_angle')})
+					for owner in owners if owner.id_data.is_editable]
 		self.orient, self.basis = ctx.orientation(context)
 		self.draw_move_basis = self.basis.copy()
 		self.draw_scale_basis = self.basis.copy()
@@ -170,6 +193,10 @@ class Session:
 		self.trackball_angles = tuple(angle * axis.dot(self.view_basis.col[i]) for i in range(2))
 
 	def record_event(self, event):
+		if self.easy_flattening and event.type == 'MOUSEMOVE':
+			mouse = Vector((event.mouse_region_x, event.mouse_region_y))
+			self.scale_input += (mouse - self.scale_mouse) * (0.1 if event.shift else 1)
+			self.scale_mouse = mouse
 		if self.kind == 'TRACKBALL':
 			self.trackball_ctrl, self.trackball_shift = event.ctrl, event.shift
 			if event.type == 'MOUSEMOVE':
@@ -216,6 +243,8 @@ class Session:
 				self.factors = Vector(tuple(
 					sum(a[i] * b[i] for a, b in zip(before, after)) / d if (d := sum(a[i]**2 for a in before)) > 1e-12 else 1.0
 					for i in range(3)))
+			if self.scale_clamped:
+				self.factors[self.axis] = 0
 		elif self.kind == 'ROTATE':
 			normal = self.rot_axis
 			if linear is not None:
@@ -279,6 +308,55 @@ class Session:
 			return f'{value:+.4f}'
 
 		return _trim_zero_decimals('   '.join(f'{"XYZ"[i]}  {fmt(values[i])}' for i in axes))
+
+def clamp_scale(context):
+	s = current(context)
+	if s is None or not s.easy_flattening:
+		return
+	context.view_layer.update()
+	s.scale_clamped = False
+	s.sample()
+	negative = s.factors[s.axis] < 0
+	if s.numeric:
+		try:
+			negative = float(s.numeric) < 0
+		except ValueError:
+			pass
+	elif s.matrix_target:
+		negative = s.scale_input.dot(s.scale_start) < 0
+	if negative:
+		for ob, points in s.flatten_meshes:
+			for vertex, co in points:
+				vertex.co = co
+			bmesh.update_edit_mesh(ob.data, loop_triangles=False, destructive=False)
+		for owner, values in s.flatten_objects:
+			for name, value in values.items():
+				setattr(owner, name, value)
+		if s.flatten_objects:
+			context.view_layer.update()
+		values = [1.0, 1.0, 1.0]
+		values[s.axis] = 0.0
+		options = {'value': values, 'constraint_axis': s.constraint, 'orient_type': s.orient, 'snap': False,
+			'use_proportional_edit': s.flatten_proportional}
+		if s.flatten_proportional:
+			tool_settings = context.tool_settings
+			options.update(use_proportional_edit=True, proportional_size=tool_settings.proportional_size,
+				proportional_edit_falloff=tool_settings.proportional_edit_falloff,
+				use_proportional_connected=tool_settings.use_proportional_connected,
+				use_proportional_projected=tool_settings.use_proportional_projected)
+		if s.mode != 'POSE':
+			options.update(orient_matrix=s.basis, orient_matrix_type=s.orient)
+		auto_key = context.tool_settings.use_keyframe_insert_auto
+		try:
+			context.tool_settings.use_keyframe_insert_auto = False
+			bpy.ops.transform.resize('EXEC_DEFAULT', False, **options)
+		finally:
+			context.tool_settings.use_keyframe_insert_auto = auto_key
+		context.view_layer.update()
+		s.sample()
+		s.scale_clamped = True
+		s.factors[s.axis] = 0
+		context.area.header_text_set(s.text(context))
 
 def _draw_text():
 	context = bpy.context

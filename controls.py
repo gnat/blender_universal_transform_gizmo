@@ -14,21 +14,21 @@ _SEARCHES = []
 
 KINDS = (
 	('VISIBILITY', 'Gizmo Visibility', 'Show or hide the gizmo while keeping its visibility button'),
-	('QUICK_FAVORITES', 'Quick Favorites', 'Open Blender Quick Favorites'),
-	('SEARCH', 'Search', 'Open Blender Search (F3)'),
 	('ORIENTATION', 'Transform Orientation', 'Cycle Blender transform orientations'),
 	('PIVOT', 'Transform Pivot Point', 'Cycle Blender transform pivot points'),
 	('SNAP', 'Snapping', 'Toggle Blender snapping'),
 	('PROPORTIONAL', 'Proportional Editing', 'Toggle proportional editing in the current mode'),
+	('QUICK_FAVORITES', 'Quick Favorites', 'Open Blender Quick Favorites'),
+	('SEARCH', 'Search', 'Open Blender Search (F3)'),
 )
 VISIBILITY = {
 	'VISIBILITY': 'show_visibility_toggle',
-	'QUICK_FAVORITES': 'show_quick_favorites_toggle',
-	'SEARCH': 'show_search_toggle',
 	'ORIENTATION': 'show_orientation_toggle',
 	'PIVOT': 'show_pivot_toggle',
 	'SNAP': 'show_snap_toggle',
 	'PROPORTIONAL': 'show_proportional_toggle',
+	'QUICK_FAVORITES': 'show_quick_favorites_toggle',
+	'SEARCH': 'show_search_toggle',
 }
 
 def orientation_values(context):
@@ -68,7 +68,9 @@ def ordered_kinds(preferences):
 	return kinds
 
 def visible_kinds(context, preferences):
+	handles_visible = settings.handles_visible(context)
 	return [kind for kind in ordered_kinds(preferences) if getattr(preferences, VISIBILITY[kind])
+			and (handles_visible or kind in {'VISIBILITY', 'QUICK_FAVORITES', 'SEARCH'})
 			and (kind != 'PROPORTIONAL' or proportional_property(context) is not None)
 			and (kind != 'QUICK_FAVORITES' or favorites.available(context))]
 
@@ -438,7 +440,7 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 		basis = ctx.view_basis(context)
 		theme = context.preferences.themes[0].user_interface
 		for kind, button in self.buttons.items():
-			button.hide = kind not in visible or (not handles_visible and kind not in {'VISIBILITY', 'SEARCH', 'QUICK_FAVORITES'})
+			button.hide = kind not in visible
 			if button.hide:
 				continue
 			value, icon, enabled = state(context, kind)

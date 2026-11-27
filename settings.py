@@ -65,6 +65,7 @@ class _Defaults:
 	font_size = 15.0
 	fade_inactive = True
 	show_radians = False
+	easy_flattening = True
 	pie_cancel_margin = 36
 	button_gap = 6
 	toggle_distance = 1.0
@@ -90,6 +91,7 @@ def draw_appearance(layout, p):
 	col.prop(p, 'arrows_both_directions')
 	col.prop(p, 'fade_inactive')
 	col.prop(p, 'show_radians')
+	col.prop(p, 'easy_flattening')
 	layout.use_property_split = True
 	layout.prop(p, 'size')
 	layout.prop(p, 'opacity')
@@ -175,6 +177,8 @@ class UTG_Preferences(bpy.types.AddonPreferences):
 	fade_inactive: BoolProperty(name='Fade Other Handles During Drag', default=True, update=redraw)
 	show_radians: BoolProperty(name='Show Radians', default=_Defaults.show_radians,
 								description='Show radians alongside degrees in rotation readouts', update=redraw)
+	easy_flattening: BoolProperty(name='Easy Vertex/Edge/Face Flattening', default=_Defaults.easy_flattening,
+								description='Stop single-axis scale handles at zero instead of scaling negatively', update=redraw)
 	pie_cancel_margin: IntProperty(name='Pie Cancel Margin', default=_Defaults.pie_cancel_margin, min=0, max=256, subtype='PIXEL',
 									description='Extra space around the Quick Favorites pie before an outside click cancels it', update=redraw)
 	button_gap: IntProperty(name='Button Gap', default=_Defaults.button_gap, min=0, max=48, subtype='PIXEL',

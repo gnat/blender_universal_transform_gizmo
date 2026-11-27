@@ -189,6 +189,8 @@ class UTG_GT_handle(bpy.types.Gizmo):
 		active = interaction.current(context)
 		if active:
 			active.record_event(event)
+			if not event.type.startswith('TIMER'):
+				interaction.clamp_scale(context)
 		return {'RUNNING_MODAL'}
 
 	def invoke(self, context, event):
@@ -197,6 +199,14 @@ class UTG_GT_handle(bpy.types.Gizmo):
 		return {'RUNNING_MODAL'}
 
 	def exit(self, context, cancel):
+		active = interaction.current(context)
+		if active and active.easy_flattening:
+			context.area.header_text_set(None)
+			if active.scale_clamped:
+				operators = context.window_manager.operators
+				if (operators and operators[-1].bl_idname == 'TRANSFORM_OT_resize'
+						and operators[-1].as_pointer() != active.previous_operator):
+					operators[-1].properties.value = tuple(0 if i == active.axis else 1 for i in range(3))
 		interaction.shutdown()
 
 def _matrix(center, basis, scale):
