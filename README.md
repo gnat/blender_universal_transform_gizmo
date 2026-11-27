@@ -72,7 +72,7 @@ Gizmo quick hide.
 
 ## 🌘 Change Log
 
-### 1.7.0
+### 1.7.1
 
 * New "Quick Favorites" pie menu with infinite favorites!
 * New "Universal Search" shortcut near gizmo (easily add new Quick Favorites).
