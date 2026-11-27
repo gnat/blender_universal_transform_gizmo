@@ -6,8 +6,11 @@ from mathutils import Matrix, Vector
 from . import settings, interaction, gizmos
 from . import context as ctx
 
+ICON_SIZE = 24.0
+
 KINDS = (
 	('VISIBILITY', 'Gizmo Visibility', 'Show or hide the gizmo while keeping its visibility button'),
+	('QUICK_FAVORITES', 'Quick Favorites', 'Open Blender Quick Favorites'),
 	('ORIENTATION', 'Transform Orientation', 'Cycle Blender transform orientations'),
 	('PIVOT', 'Transform Pivot Point', 'Cycle Blender transform pivot points'),
 	('SNAP', 'Snapping', 'Toggle Blender snapping'),
@@ -15,6 +18,7 @@ KINDS = (
 )
 VISIBILITY = {
 	'VISIBILITY': 'show_visibility_toggle',
+	'QUICK_FAVORITES': 'show_quick_favorites_toggle',
 	'ORIENTATION': 'show_orientation_toggle',
 	'PIVOT': 'show_pivot_toggle',
 	'SNAP': 'show_snap_toggle',
@@ -53,6 +57,8 @@ def visible_kinds(context, preferences):
 
 def state(context, kind):
 	tool_settings = context.scene.tool_settings
+	if kind == 'QUICK_FAVORITES':
+		return 'Quick Favorites', 'SOLO_ON', False
 	if kind == 'VISIBILITY':
 		visible = settings.handles_visible(context)
 		return ('Visible' if visible else 'Hidden'), ('HIDE_OFF' if visible else 'HIDE_OFF'), False
@@ -129,7 +135,7 @@ class UTG_OT_cycle_setting(bpy.types.Operator):
 	bl_label = 'Universal Gizmo Setting'
 	bl_options = {'UNDO', 'INTERNAL'}
 
-	setting: EnumProperty(items=KINDS)
+	setting: EnumProperty(items=[item for item in KINDS if item[0] != 'QUICK_FAVORITES'])
 	reverse: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
 
 	@classmethod
@@ -145,6 +151,30 @@ class UTG_OT_cycle_setting(bpy.types.Operator):
 	def execute(self, context):
 		cycle(context, self.setting, self.reverse)
 		return {'FINISHED'}
+
+class UTG_OT_quick_favorites(bpy.types.Operator):
+	bl_idname = 'view3d.universal_gizmo_quick_favorites'
+	bl_label = 'Quick Favorites'
+	bl_description = 'Open Blender Quick Favorites'
+	bl_options = {'INTERNAL'}
+
+	def execute(self, context):
+		bpy.ops.wm.call_menu('INVOKE_DEFAULT', name='SCREEN_MT_user_menu')
+		return {'FINISHED'}
+
+	def invoke(self, context, event):
+		if event.type in {'LEFTMOUSE', 'RIGHTMOUSE'} and event.value in {'PRESS', 'DOUBLE_CLICK'}:
+			self.button = event.type
+			context.window_manager.modal_handler_add(self)
+			return {'RUNNING_MODAL'}
+		return self.execute(context)
+
+	def modal(self, context, event):
+		if event.type == 'ESC' and event.value == 'PRESS':
+			return {'CANCELLED'}
+		if event.type == self.button and event.value == 'RELEASE':
+			return self.execute(context)
+		return {'RUNNING_MODAL'}
 
 class UTG_GGT_controls(bpy.types.GizmoGroup):
 	bl_idname = 'UTG_GGT_controls'
@@ -190,6 +220,8 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 			if kind == 'VISIBILITY':
 				properties = button.target_set_operator(UTG_OT_toggle_visibility.bl_idname)
 				properties.keep_button = True
+			elif kind == 'QUICK_FAVORITES':
+				button.target_set_operator(UTG_OT_quick_favorites.bl_idname)
 			else:
 				properties = button.target_set_operator(UTG_OT_cycle_setting.bl_idname)
 				properties.setting = kind
@@ -215,8 +247,8 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 		point = Vector(((clip.x / clip.w + 1) * context.region.width / 2,
 						(clip.y / clip.w + 1) * context.region.height / 2))
 		ui_scale = context.preferences.system.ui_scale
-		radius = (p.toggle_size / 2 + 4) * ui_scale
-		spacing = (p.toggle_size + 12) * ui_scale
+		radius = (ICON_SIZE / 2 + 4) * ui_scale
+		spacing = (ICON_SIZE + 12) * ui_scale
 		left, right = radius + 6, context.region.width - radius - 6
 		for region in context.area.regions:
 			if region.type == 'UI' and not context.space_data.show_region_ui:
@@ -254,12 +286,12 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 			button.hide = False
 			button.color = (0.08, 0.08, 0.08) if kind == 'VISIBILITY' and not handles_visible else (tuple(theme.wcol_radio.inner_sel[:3]) if enabled else (0.18, 0.18, 0.18))
 			button.color_highlight = p.color_hover
-			button.alpha = p.toggle_opacity * (0.22 if active and p.fade_inactive else 1)
-			button.alpha_highlight = p.toggle_opacity
+			button.alpha = 0.22 if active and p.fade_inactive else 1.0
+			button.alpha_highlight = 1.0
 			button.hide_select = active is not None
-			button.scale_basis = pixel * p.toggle_size / 2
+			button.scale_basis = pixel * ICON_SIZE / 2
 			position = center + basis.col[0] * ((x + visible.index(kind) * spacing - point.x) * pixel)
 			position += basis.col[1] * ((y - point.y) * pixel)
 			button.matrix_basis = Matrix.Translation(position)
 
-CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_GGT_controls)
+CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_OT_quick_favorites, UTG_GGT_controls)

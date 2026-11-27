@@ -65,15 +65,14 @@ class _Defaults:
 	font_size = 15.0
 	fade_inactive = True
 	show_radians = False
-	toggle_size = 24.0
 	toggle_distance = 1.0
 	toggle_vertical_offset = 1.0
-	toggle_opacity = 0.9
 	show_visibility_toggle = True
 	show_orientation_toggle = True
 	show_pivot_toggle = False
 	show_snap_toggle = False
 	show_proportional_toggle = False
+	show_quick_favorites_toggle = False
 	orientation_modes = {'GLOBAL', 'LOCAL', 'NORMAL'}
 	pivot_modes = {'MEDIAN_POINT', 'INDIVIDUAL_ORIGINS', 'ACTIVE_ELEMENT'}
 
@@ -111,6 +110,7 @@ def draw_toggles(layout, p):
 	col = layout.column(align=True)
 	col.use_property_split = False
 	col.prop(p, 'show_visibility_toggle')
+	col.prop(p, 'show_quick_favorites_toggle')
 	col.prop(p, 'show_orientation_toggle')
 	row = col.row()
 	row.enabled = p.show_orientation_toggle
@@ -131,10 +131,8 @@ def draw_toggles(layout, p):
 	col.prop(p, 'show_proportional_toggle')
 	col = layout.column(align=True)
 	col.use_property_split = True
-	col.prop(p, 'toggle_size', text='Icon Size')
-	col.prop(p, 'toggle_distance', text='Distance')
-	col.prop(p, 'toggle_vertical_offset', text='Vertical Offset')
-	col.prop(p, 'toggle_opacity', text='Opacity')
+	col.prop(p, 'toggle_distance', text='Offset Width')
+	col.prop(p, 'toggle_vertical_offset', text='Offset Height')
 
 class UTG_Preferences(bpy.types.AddonPreferences):
 	bl_idname = PACKAGE
@@ -170,19 +168,18 @@ class UTG_Preferences(bpy.types.AddonPreferences):
 	fade_inactive: BoolProperty(name='Fade Other Handles During Drag', default=True, update=redraw)
 	show_radians: BoolProperty(name='Show Radians', default=_Defaults.show_radians,
 								description='Show radians alongside degrees in rotation readouts', update=redraw)
-	toggle_size: FloatProperty(name='Toggle Icon Size', default=24, min=8, max=96, precision=0,
-								description='Icon size in screen pixels before Blender UI scaling', update=redraw)
-	toggle_distance: FloatProperty(name='Toggle Distance', default=1.0, min=0.5, max=8,
+	toggle_distance: FloatProperty(name='Offset Width', default=1.0, min=0.5, max=8,
 								description='Distance of the toggle strip from the gizmo center in gizmo units', update=redraw)
-	toggle_vertical_offset: FloatProperty(name='Toggle Vertical Offset', default=1.0, min=-8, max=8,
+	toggle_vertical_offset: FloatProperty(name='Offset Height', default=1.0, min=-8, max=8,
 											description='Vertical offset of the first toggle button from the gizmo center in gizmo units', update=redraw)
-	toggle_opacity: FloatProperty(name='Toggle Opacity', default=0.9, min=0.05, max=1, update=redraw)
 	show_visibility_toggle: BoolProperty(name='Gizmo Visibility', default=True,
 									description='Keep a visibility button available when the gizmo is hidden', update=redraw)
 	show_orientation_toggle: BoolProperty(name='Transform Orientation', default=True, update=redraw)
 	show_pivot_toggle: BoolProperty(name='Transform Pivot Point', default=False, update=redraw)
 	show_snap_toggle: BoolProperty(name='Snapping', default=False, update=redraw)
 	show_proportional_toggle: BoolProperty(name='Proportional Editing', default=False, update=redraw)
+	show_quick_favorites_toggle: BoolProperty(name='Quick Favorites', default=_Defaults.show_quick_favorites_toggle,
+										description='Show a button that opens Blender Quick Favorites', update=redraw)
 	orientation_modes: EnumProperty(name='Transform Orientations', items=ORIENTATION_ITEMS,
 									default=_Defaults.orientation_modes, options={'ENUM_FLAG'}, update=redraw)
 	pivot_modes: EnumProperty(name='Transform Pivot Points', items=PIVOT_ITEMS,
