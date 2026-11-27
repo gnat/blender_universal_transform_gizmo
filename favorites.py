@@ -84,6 +84,16 @@ def operator_for(name):
 	module, identifier = name.split('.', 1)
 	return getattr(getattr(bpy.ops, module), identifier)
 
+def set_rna_values(owner, values):
+	for name, value in values.items():
+		if isinstance(value, dict):
+			if name not in owner:
+				owner[name] = {}
+			set_rna_values(owner[name], value)
+		else:
+			owner[name] = value
+
+# Reads Blender settings and converts them into the forms Python expects.
 def rna_values(owner, raw):
 	values = {}
 	for name, stored in raw.items():
@@ -137,8 +147,7 @@ class Favorite:
 			if not self.native_only and not data['field']:
 				item = keymap.keymap_items.new(self.name, 'NONE', 'PRESS')
 				try:
-					for name, value in data['properties'].items():
-						item.properties[name] = value
+					set_rna_values(item.properties, data['properties'])
 					self.properties = rna_values(item.properties, data['properties'])
 				except (AttributeError, RuntimeError, TypeError, ValueError, KeyError):
 					self.native_only = True
@@ -199,8 +208,7 @@ def operator_tooltip(context, name, properties, call_context):
 	keymap = keymaps.new(name='Universal Gizmo Tooltip', space_type='EMPTY')
 	try:
 		item = keymap.keymap_items.new(name, 'NONE', 'PRESS')
-		for key, value in properties.items():
-			item.properties[key] = value
+		set_rna_values(item.properties, properties)
 		cls = bpy.types.Operator.bl_rna_get_subclass_py(rna.identifier)
 		if cls and callable(getattr(cls, 'description', None)):
 			try:
