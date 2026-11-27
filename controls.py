@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import ast
 import bpy
-from bpy.props import BoolProperty, EnumProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty
 from mathutils import Matrix, Vector
-from . import settings, interaction, gizmos
+from . import settings, interaction, gizmos, favorites
 from . import context as ctx
 
 ICON_SIZE = 24.0
@@ -11,6 +11,7 @@ ICON_SIZE = 24.0
 KINDS = (
 	('VISIBILITY', 'Gizmo Visibility', 'Show or hide the gizmo while keeping its visibility button'),
 	('QUICK_FAVORITES', 'Quick Favorites', 'Open Blender Quick Favorites'),
+	('SEARCH', 'Search', 'Open Blender Search (F3)'),
 	('ORIENTATION', 'Transform Orientation', 'Cycle Blender transform orientations'),
 	('PIVOT', 'Transform Pivot Point', 'Cycle Blender transform pivot points'),
 	('SNAP', 'Snapping', 'Toggle Blender snapping'),
@@ -19,6 +20,7 @@ KINDS = (
 VISIBILITY = {
 	'VISIBILITY': 'show_visibility_toggle',
 	'QUICK_FAVORITES': 'show_quick_favorites_toggle',
+	'SEARCH': 'show_search_toggle',
 	'ORIENTATION': 'show_orientation_toggle',
 	'PIVOT': 'show_pivot_toggle',
 	'SNAP': 'show_snap_toggle',
@@ -53,7 +55,10 @@ def proportional_property(context):
 
 def ordered_kinds(preferences):
 	kinds = []
-	for kind in preferences.toggle_order.split(',') + list(VISIBILITY):
+	order = preferences.toggle_order.split(',')
+	if 'SEARCH' not in order and 'QUICK_FAVORITES' in order:
+		order.insert(order.index('QUICK_FAVORITES') + 1, 'SEARCH')
+	for kind in order + list(VISIBILITY):
 		if kind in VISIBILITY and kind not in kinds:
 			kinds.append(kind)
 	return kinds
@@ -64,8 +69,10 @@ def visible_kinds(context, preferences):
 
 def state(context, kind):
 	tool_settings = context.scene.tool_settings
+	if kind == 'SEARCH':
+		return 'Search', 'VIEWZOOM', False
 	if kind == 'QUICK_FAVORITES':
-		return 'Quick Favorites', 'SOLO_ON', False
+		return 'Quick Favorites', 'SOLO_OFF', False
 	if kind == 'VISIBILITY':
 		visible = settings.handles_visible(context)
 		return ('Visible' if visible else 'Hidden'), ('HIDE_OFF' if visible else 'HIDE_OFF'), False
@@ -142,7 +149,7 @@ class UTG_OT_cycle_setting(bpy.types.Operator):
 	bl_label = 'Universal Gizmo Setting'
 	bl_options = {'UNDO', 'INTERNAL'}
 
-	setting: EnumProperty(items=[item for item in KINDS if item[0] != 'QUICK_FAVORITES'])
+	setting: EnumProperty(items=[item for item in KINDS if item[0] not in {'SEARCH', 'QUICK_FAVORITES'}])
 	reverse: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
 
 	@classmethod
@@ -161,7 +168,7 @@ class UTG_OT_cycle_setting(bpy.types.Operator):
 
 class UTG_OT_move_button(bpy.types.Operator):
 	bl_idname = 'view3d.universal_gizmo_move_button'
-	bl_label = 'Reorder Transform Mode Button'
+	bl_label = 'Reorder Shortcut Button'
 	bl_options = {'INTERNAL'}
 
 	button: EnumProperty(items=KINDS, options={'HIDDEN', 'SKIP_SAVE'})
@@ -184,17 +191,9 @@ class UTG_OT_move_button(bpy.types.Operator):
 		context.preferences.is_dirty = True
 		return {'FINISHED'}
 
-class UTG_OT_quick_favorites(bpy.types.Operator):
-	bl_idname = 'view3d.universal_gizmo_quick_favorites'
-	bl_label = 'Quick Favorites'
-	bl_description = 'Open Blender Quick Favorites'
-	bl_options = {'INTERNAL'}
-
-	def execute(self, context):
-		bpy.ops.wm.call_menu('INVOKE_DEFAULT', name='SCREEN_MT_user_menu')
-		return {'FINISHED'}
-
+class MenuLauncher:
 	def invoke(self, context, event):
+		self.mouse = (event.mouse_region_x, event.mouse_region_y)
 		if event.type in {'LEFTMOUSE', 'RIGHTMOUSE'} and event.value in {'PRESS', 'DOUBLE_CLICK'}:
 			self.button = event.type
 			context.window_manager.modal_handler_add(self)
@@ -205,12 +204,39 @@ class UTG_OT_quick_favorites(bpy.types.Operator):
 		if event.type == 'ESC' and event.value == 'PRESS':
 			return {'CANCELLED'}
 		if event.type == self.button and event.value == 'RELEASE':
+			self.mouse = (event.mouse_region_x, event.mouse_region_y)
 			return self.execute(context)
 		return {'RUNNING_MODAL'}
 
+def invoke_search(context):
+	bpy.ops.wm.search_menu('INVOKE_DEFAULT')
+
+class UTG_OT_search(MenuLauncher, bpy.types.Operator):
+	bl_idname = 'view3d.universal_gizmo_search'
+	bl_label = 'Search'
+	bl_description = 'Open Blender Search (F3)'
+	bl_options = {'INTERNAL'}
+
+	def execute(self, context):
+		favorites.defer(context, invoke_search)
+		return {'FINISHED'}
+
+class UTG_OT_quick_favorites(MenuLauncher, bpy.types.Operator):
+	bl_idname = 'view3d.universal_gizmo_quick_favorites'
+	bl_label = 'Quick Favorites'
+	bl_description = 'Open Blender Quick Favorites'
+	bl_options = {'INTERNAL'}
+	anchor_x: FloatProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
+	anchor_y: FloatProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
+
+	def execute(self, context):
+		anchor = (self.anchor_x, self.anchor_y) if self.anchor_x >= 0 and self.anchor_y >= 0 else getattr(self, 'mouse', None)
+		favorites.open_menu(context, anchor)
+		return {'FINISHED'}
+
 class UTG_GGT_controls(bpy.types.GizmoGroup):
 	bl_idname = 'UTG_GGT_controls'
-	bl_label = 'Universal Transform Mode Buttons'
+	bl_label = 'Universal Shortcut Buttons'
 	bl_space_type = 'VIEW_3D'
 	bl_region_type = 'WINDOW'
 	bl_options = {'3D', 'PERSISTENT', 'SCALE', 'SHOW_MODAL_ALL'}
@@ -252,8 +278,10 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 			if kind == 'VISIBILITY':
 				properties = button.target_set_operator(UTG_OT_toggle_visibility.bl_idname)
 				properties.keep_button = True
+			elif kind == 'SEARCH':
+				button.target_set_operator(UTG_OT_search.bl_idname)
 			elif kind == 'QUICK_FAVORITES':
-				button.target_set_operator(UTG_OT_quick_favorites.bl_idname)
+				self.quick_favorites_properties = button.target_set_operator(UTG_OT_quick_favorites.bl_idname)
 			else:
 				properties = button.target_set_operator(UTG_OT_cycle_setting.bl_idname)
 				properties.setting = kind
@@ -280,8 +308,11 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 						(clip.y / clip.w + 1) * context.region.height / 2))
 		ui_scale = context.preferences.system.ui_scale
 		radius = (ICON_SIZE / 2 + 4) * ui_scale
-		spacing = (ICON_SIZE + 12) * ui_scale
-		left, right = radius + 6, context.region.width - radius - 6
+		spacing = (ICON_SIZE + p.button_gap) * ui_scale
+		margin = radius + 6
+		if 'QUICK_FAVORITES' in visible:
+			margin = max(margin, (max(1, context.preferences.view.pie_menu_threshold) * 1.5 + 8) * ui_scale + 2)
+		left, right = margin, context.region.width - margin
 		for region in context.area.regions:
 			if region.type == 'UI' and not context.space_data.show_region_ui:
 				continue
@@ -289,9 +320,9 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 				continue
 			if region.type in {'UI', 'TOOLS'} and region.width > 1:
 				if region.x > context.region.x:
-					right = min(right, region.x - context.region.x - radius - 6)
+					right = min(right, region.x - context.region.x - margin)
 				else:
-					left = max(left, region.x + region.width - context.region.x + radius + 6)
+					left = max(left, region.x + region.width - context.region.x + margin)
 		size = context.preferences.view.gizmo_size * p.size
 		distance = size * p.toggle_distance
 		width = spacing * (len(visible) - 1)
@@ -303,11 +334,11 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 		if self.side < 0:
 			x -= width
 		x = min(max(x, left), max(left, right - width))
-		y = min(max(point.y + size * p.toggle_vertical_offset, radius + 6), context.region.height - radius - 6)
+		y = min(max(point.y + size * p.toggle_vertical_offset, margin), context.region.height - margin)
 		basis = ctx.view_basis(context)
 		theme = context.preferences.themes[0].user_interface
 		for kind, button in self.buttons.items():
-			button.hide = kind not in visible or (not handles_visible and kind != 'VISIBILITY')
+			button.hide = kind not in visible or (not handles_visible and kind not in {'VISIBILITY', 'SEARCH', 'QUICK_FAVORITES'})
 			if button.hide:
 				continue
 			value, icon, enabled = state(context, kind)
@@ -325,5 +356,8 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 			position = center + basis.col[0] * ((x + visible.index(kind) * spacing - point.x) * pixel)
 			position += basis.col[1] * ((y - point.y) * pixel)
 			button.matrix_basis = Matrix.Translation(position)
+			if kind == 'QUICK_FAVORITES':
+				self.quick_favorites_properties.anchor_x = x + visible.index(kind) * spacing
+				self.quick_favorites_properties.anchor_y = y
 
-CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_OT_move_button, UTG_OT_quick_favorites, UTG_GGT_controls)
+CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_OT_move_button, UTG_OT_search, UTG_OT_quick_favorites, UTG_GGT_controls)

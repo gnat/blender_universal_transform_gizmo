@@ -5,16 +5,18 @@
 
 Vastly improved transform gizmo (widget) for Blender 5.2+
 
-Design improvements inspired by [SDF Modeler](https://sascha-rode.itch.io/sdf-modeler), [MagicaCSG](https://www.patreon.com/c/magicavoxel), Unreal Engine!
+Design improvements inspired by [SDF Modeler](https://sascha-rode.itch.io/sdf-modeler), [MagicaCSG](https://www.patreon.com/c/magicavoxel), Unreal Engine, and Godot!
 
-## 👁️ Improvements over default gizmo
+## Improvements over default gizmo
 * One gizmo to rule them all. No need to switch gizmo modes.
 * Gizmo controls always face the viewer.
 * Easy to grab. Both single and double sided transform arrows.
-* Optional real time units displayed near gizmo.
-* Optional orientation toggles (global, local, ..) near gizmo.
-* Easier vertex/edge/face flattening (scale to 0 on a single axis).
-* More gizmo control instead of forgetting special transform key combos.
+* Optional: Orientation toggle (global, local, ..) near gizmo.
+* Optional: Units offset display near gizmo.
+* Optional: Quick Favorites pie menu near gizmo.
+* Optional: Universal Search near gizmo (easily add new Quick Favorites!).
+* Easy vertex/edge/face flattening (scale to 0 on a single axis).
+* Use a gizmo instead of forgetting special key combos.
 * Highly customizable with many visual tweak options.
 
 
@@ -69,6 +71,14 @@ Gizmo quick hide.
 <img width="453" height="423" alt="image" src="https://github.com/user-attachments/assets/87da42a1-ccb2-428b-ba15-5f1d93c450f9" />
 
 ## 🌘 Change Log
+
+### 1.7.0
+
+* New "Quick Favorites" pie menu with infinite favorites!
+* New "Universal Search" shortcut near gizmo (easily add new Quick Favorites).
+* New ability to re-order shortcut buttons.
+* Options menu cleanup.
+* Special thanks YAZZ for all the testing! 
 
 ### 1.6.4
 

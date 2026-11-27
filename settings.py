@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, StringProperty
 from . import keymaps
 from . import context as ctx
 
@@ -65,6 +65,8 @@ class _Defaults:
 	font_size = 15.0
 	fade_inactive = True
 	show_radians = False
+	pie_cancel_margin = 36
+	button_gap = 6
 	toggle_distance = 1.0
 	toggle_vertical_offset = 1.0
 	toggle_order = ''
@@ -73,6 +75,7 @@ class _Defaults:
 	show_pivot_toggle = False
 	show_snap_toggle = False
 	show_proportional_toggle = False
+	show_search_toggle = False
 	show_quick_favorites_toggle = False
 	orientation_modes = {'GLOBAL', 'LOCAL', 'NORMAL'}
 	pivot_modes = {'MEDIAN_POINT', 'INDIVIDUAL_ORIGINS', 'ACTIVE_ELEMENT'}
@@ -105,13 +108,15 @@ def draw_appearance(layout, p):
 	col.prop(p, 'center_radius')
 	col.prop(p, 'center_line_width')
 	col.prop(p, 'font_size')
+	col.prop(p, 'pie_cancel_margin')
+	col.prop(p, 'button_gap')
 	col.prop(p, 'toggle_distance')
 	col.prop(p, 'toggle_vertical_offset')
 
 def draw_toggles(layout, p):
 	from . import controls
 
-	layout.label(text='Transform Mode Buttons')
+	layout.label(text='Shortcut Buttons')
 	col = layout.column(align=True)
 	col.use_property_split = False
 	kinds = controls.ordered_kinds(p)
@@ -170,11 +175,15 @@ class UTG_Preferences(bpy.types.AddonPreferences):
 	fade_inactive: BoolProperty(name='Fade Other Handles During Drag', default=True, update=redraw)
 	show_radians: BoolProperty(name='Show Radians', default=_Defaults.show_radians,
 								description='Show radians alongside degrees in rotation readouts', update=redraw)
+	pie_cancel_margin: IntProperty(name='Pie Cancel Margin', default=_Defaults.pie_cancel_margin, min=0, max=256, subtype='PIXEL',
+									description='Extra space around the Quick Favorites pie before an outside click cancels it', update=redraw)
+	button_gap: IntProperty(name='Button Gap', default=_Defaults.button_gap, min=0, max=48, subtype='PIXEL',
+							description='Space between shortcut button icons in pixels', update=redraw)
 	toggle_distance: FloatProperty(name='Button Offset Width', default=1.0, min=0.5, max=8,
 								description='Distance of the toggle strip from the gizmo center in gizmo units', update=redraw)
 	toggle_vertical_offset: FloatProperty(name='Button Offset Height', default=1.0, min=-8, max=8,
 											description='Vertical offset of the first toggle button from the gizmo center in gizmo units', update=redraw)
-	toggle_order: StringProperty(name='Transform Mode Button Order', default=_Defaults.toggle_order,
+	toggle_order: StringProperty(name='Shortcut Button Order', default=_Defaults.toggle_order,
 								options={'HIDDEN'}, update=redraw)
 	show_visibility_toggle: BoolProperty(name='Gizmo Visibility', default=True,
 									description='Keep a visibility button available when the gizmo is hidden', update=redraw)
@@ -182,6 +191,8 @@ class UTG_Preferences(bpy.types.AddonPreferences):
 	show_pivot_toggle: BoolProperty(name='Transform Pivot Point', default=False, update=redraw)
 	show_snap_toggle: BoolProperty(name='Snapping', default=False, update=redraw)
 	show_proportional_toggle: BoolProperty(name='Proportional Editing', default=False, update=redraw)
+	show_search_toggle: BoolProperty(name='Search', default=_Defaults.show_search_toggle,
+									description='Show a button that opens Blender Search (F3)', update=redraw)
 	show_quick_favorites_toggle: BoolProperty(name='Quick Favorites', default=_Defaults.show_quick_favorites_toggle,
 										description='Show a button that opens Blender Quick Favorites', update=redraw)
 	orientation_modes: EnumProperty(name='Transform Orientations', items=ORIENTATION_ITEMS,
