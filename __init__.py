@@ -26,6 +26,7 @@ def register():
 	context.register_cache_handlers()
 
 def unregister():
+	controls.shutdown()
 	favorites.shutdown()
 	context.unregister_cache_handlers()
 	interaction.shutdown()

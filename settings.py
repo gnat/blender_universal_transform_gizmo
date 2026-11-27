@@ -75,8 +75,8 @@ class _Defaults:
 	show_pivot_toggle = False
 	show_snap_toggle = False
 	show_proportional_toggle = False
-	show_search_toggle = False
-	show_quick_favorites_toggle = False
+	show_search_toggle = True
+	show_quick_favorites_toggle = True
 	orientation_modes = {'GLOBAL', 'LOCAL', 'NORMAL'}
 	pivot_modes = {'MEDIAN_POINT', 'INDIVIDUAL_ORIGINS', 'ACTIVE_ELEMENT'}
 

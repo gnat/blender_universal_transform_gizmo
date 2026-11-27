@@ -17,6 +17,9 @@ _ACTIVE = []
 _PENDING = []
 _ICONS = {}
 
+def pie_inner_radius(context):
+	return max(1, context.preferences.view.pie_menu_threshold) * 2 * context.preferences.system.ui_scale
+
 class DeferredCall:
 	def __init__(self, context, function, args):
 		self.window, self.area, self.region = context.window, context.area, context.region
@@ -120,7 +123,6 @@ class Favorite:
 	def __init__(self, context, data, keymap):
 		self.data = data
 		self.label = data['label']
-		self.enabled = True
 		self.native_only = 'error' in data or 'relative_asset_identifier' in data.get('properties', {})
 		self.properties = {}
 		self.icon = None
@@ -142,16 +144,12 @@ class Favorite:
 					self.native_only = True
 				finally:
 					keymap.keymap_items.remove(item)
-			self.enabled = self.native_only or self.operator.poll()
 		elif data['kind'] == 3:
 			menu = bpy.types.Menu.bl_rna_get_subclass_py(data['menu'])
 			self.label = self.label or (menu.bl_label if menu else data['menu'].partition('_MT_')[2].replace('_', ' ').title())
-			if menu and hasattr(menu, 'poll'):
-				self.enabled = menu.poll(context)
 		else:
 			owner, prop, value = property_target(context, data['path'], data['field'], data['index'])
 			self.label = self.label or prop.name
-			self.enabled = not prop.is_readonly
 		self.label = bpy.app.translations.pgettext_iface(self.label)
 
 	def draw_enum(self, menu, context):
@@ -174,11 +172,78 @@ class Favorite:
 			bpy.ops.view3d.universal_gizmo_favorite_property('INVOKE_DEFAULT', True,
 				path=self.data['path'], field=self.data['field'], index=self.data['index'], entry_label=self.label)
 
+def entry_available(context, data):
+	try:
+		if data['kind'] == 2:
+			return operator_for(operator_name(data['operator'])).poll()
+		if data['kind'] == 3:
+			menu = bpy.types.Menu.bl_rna_get_subclass_py(data['menu'])
+			return menu is not None and (not hasattr(menu, 'poll') or menu.poll(context))
+		if data['kind'] == 4:
+			owner, prop, value = property_target(context, data['path'], data['field'], data['index'])
+			return not prop.is_readonly
+	except (AttributeError, RuntimeError, TypeError, ValueError, KeyError):
+		pass
+	return False
+
+def available(context):
+	try:
+		return native_favorites.has_entries(context, entry_available)
+	except (AttributeError, RuntimeError, TypeError, ValueError, KeyError, OSError):
+		return True
+
+def operator_tooltip(context, name, properties, call_context):
+	rna = operator_for(name).get_rna_type()
+	description, shortcut = rna.description, ''
+	keymaps = context.window_manager.keyconfigs.addon.keymaps
+	keymap = keymaps.new(name='Universal Gizmo Tooltip', space_type='EMPTY')
+	try:
+		item = keymap.keymap_items.new(name, 'NONE', 'PRESS')
+		for key, value in properties.items():
+			item.properties[key] = value
+		cls = bpy.types.Operator.bl_rna_get_subclass_py(rna.identifier)
+		if cls and callable(getattr(cls, 'description', None)):
+			try:
+				description = cls.description(context, item.properties) or description
+			except Exception:
+				pass
+		keymap_, binding = context.window_manager.keyconfigs.find_item_from_operator(
+			name, context=call_context, properties=item.properties, include={'KEYBOARD'})
+		if binding:
+			shortcut = binding.to_string()
+	except (AttributeError, RuntimeError, TypeError, ValueError, KeyError):
+		pass
+	finally:
+		keymaps.remove(keymap)
+	if description == bpy.ops.wm.tool_set_by_id.get_rna_type().description:
+		description = ''
+	return bpy.app.translations.pgettext_tip(description), shortcut
+
+def tooltip_text(context, entry):
+	data = entry.data
+	description, shortcut = '', ''
+	if data['kind'] == 2:
+		description, shortcut = operator_tooltip(context, entry.name, data.get('properties', {}), entry.call_context)
+	elif data['kind'] == 3:
+		cls = bpy.types.Menu.bl_rna_get_subclass_py(data['menu'])
+		description = bpy.app.translations.pgettext_tip(getattr(cls, 'bl_description', '')) if cls else ''
+		ignored, shortcut = operator_tooltip(context, 'wm.call_menu', {'name': data['menu']}, 'INVOKE_DEFAULT')
+	else:
+		try:
+			owner = context.path_resolve(data['path'])
+			prop = owner.bl_rna.properties.get(data['field'])
+			description = bpy.app.translations.pgettext_tip(prop.description) if prop else ''
+		except (AttributeError, ValueError):
+			pass
+	return [text for text in (description, 'Shortcut: ' + shortcut if shortcut else '') if text]
+
 def load(context):
 	entries = []
 	keymap = context.window_manager.keyconfigs.addon.keymaps.new(name='Universal Gizmo Favorites Bridge', space_type='EMPTY')
 	try:
 		for data in native_favorites.entries(context):
+			if not entry_available(context, data):
+				continue
 			try:
 				entries.append(Favorite(context, data, keymap))
 			except (AttributeError, RuntimeError, TypeError, ValueError, KeyError, StopIteration):
@@ -243,20 +308,6 @@ class UTG_OT_favorite_property(bpy.types.Operator):
 			if self.path.startswith('preferences.'):
 				context.preferences.is_dirty = True
 		return {'FINISHED'}
-
-def fit_text(text, width):
-	if blf.dimensions(0, text)[0] <= width:
-		return text
-	left, right = text[:len(text) // 2], text[len(text) // 2:]
-	while left or right:
-		value = left + '…' + right
-		if blf.dimensions(0, value)[0] <= width:
-			return value
-		if len(left) >= len(right):
-			left = left[:-1]
-		else:
-			right = right[1:]
-	return ''
 
 def wrap_label(text, width):
 	lines = []
@@ -349,11 +400,9 @@ def rounded_rectangle(rect, radius):
 	center = ((left + right) / 2, (bottom + top) / 2, 0)
 	return [point for i in range(len(points)) for point in (center, points[i], points[(i + 1) % len(points)])]
 
-def button_geometry(rect, radius, theme, selected=False, enabled=True):
+def button_geometry(rect, radius, theme, selected=False):
 	outline = tuple(theme.outline_sel if selected else theme.outline)
 	inner = tuple(theme.inner_sel if selected else theme.inner)
-	if not enabled:
-		inner = tuple(c * 0.65 for c in inner[:3]) + (inner[3] * 0.8,)
 	vertices = rounded_rectangle(rect, radius)
 	colors = [outline] * len(vertices)
 	border = 1
@@ -430,13 +479,13 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 		self.ui_scale = context.preferences.system.ui_scale
 		self.font_size = max(11, context.preferences.ui_styles[0].widget.points) * self.ui_scale
 		self.gap = 8 * self.ui_scale
-		self.inner = max(1, context.preferences.view.pie_menu_threshold) * 1.5 * self.ui_scale
+		self.inner = pie_inner_radius(context)
 		blf.size(0, self.font_size)
 		width = self.bounds[1] - self.bounds[0]
 		limit = max(0, min(self.region.height / 2 - 60 * self.ui_scale, width * 0.23))
 		requested_width = max((blf.dimensions(0, entry.label)[0] + (42 if entry.icon else 24) * self.ui_scale
 			for entry in self.filtered), default=70 * self.ui_scale)
-		limit = min(limit, max(26 * self.ui_scale, width / 2 - min(requested_width, width * 0.38) - 16 * self.ui_scale))
+		limit = min(limit, max(26 * self.ui_scale, width / 2 - requested_width - 16 * self.ui_scale))
 		button_width = max(70 * self.ui_scale, width / 2 - limit - 16 * self.ui_scale)
 		self.formats = [label_layout(entry, button_width, self.font_size, self.ui_scale) for entry in self.filtered]
 		self.height = max((format.height for format in self.formats), default=26 * self.ui_scale)
@@ -460,12 +509,16 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 		self.stack_direction = 0
 		if (self.origin.x - extent_x < self.bounds[0] + margin or self.origin.x + extent_x > self.bounds[1] - margin
 				or self.origin.y - extent_y < margin + self.height or self.origin.y + extent_y > self.region.height - margin):
+			self.formats = [label_layout(entry, max(70 * self.ui_scale, width - 2 * margin), self.font_size, self.ui_scale)
+				for entry in self.filtered]
+			self.height = max((format.height for format in self.formats), default=26 * self.ui_scale)
+			max_width = max((format.width for format in self.formats), default=0)
 			ring_radius = self.inner + 7 * self.ui_scale
 			above = self.region.height - self.origin.y - ring_radius - self.gap - margin - self.height
 			below = self.origin.y - ring_radius - self.gap - margin - self.height
 			self.stack_direction = 1 if above >= below else -1
 			capacity = max(1, int((max(above, below) + self.gap) / (self.height + self.gap)))
-			self.page_size = min(self.page_size, capacity)
+			self.page_size = min(24, capacity)
 			self.stack_x = min(max(self.origin.x, self.bounds[0] + max_width / 2 + margin),
 				self.bounds[1] - max_width / 2 - margin)
 		self.page = 0
@@ -521,9 +574,6 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 		self.menu_bounds = (self.center.x + min_x - margin, self.center.y + min_y - margin,
 			self.center.x + max_x + margin, self.center.y + max_y + margin)
 		self.buttons = buttons
-		self.footer_x = self.stack_x if self.stack_direction else self.center.x
-		self.footer_y = (self.center.y + self.stack_direction * (ring_radius + self.gap + count * (self.height + self.gap)
-			+ self.font_size / 2)) if self.stack_direction else self.center.y + min_y - 18 * self.ui_scale
 		vertices, colors = [], []
 		for button in buttons:
 			rect = button.rect
@@ -531,7 +581,7 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 			rect = button.rect
 			button.point = Vector(((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2))
 			button.direction = (button.point - self.center).normalized()
-			verts, cols = button_geometry(rect, self.roundness, theme, enabled=button.entry.enabled)
+			verts, cols = button_geometry(rect, self.roundness, theme)
 			vertices.extend(verts)
 			colors.extend(cols)
 			button.label = button.entry.label
@@ -541,9 +591,10 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 				x, y = rect[0] + 8 * self.ui_scale, button.point.y - button.icon_size / 2
 				button.icon_batch = batch_for_shader(self.color_shader, 'TRIS', {
 					'pos': [(x + u * button.icon_size, y + v * button.icon_size, 0) for u, v, z in coords],
-					'color': [(r, g, b, a if button.entry.enabled else a * 0.4) for r, g, b, a in rgba]})
+					'color': rgba})
 		self.base = batch_for_shader(self.color_shader, 'TRIS', {'pos': vertices, 'color': colors}) if vertices else None
 		self.highlight_index, self.highlight_batch = -1, None
+		self.tooltip_index, self.tooltip = -1, None
 		outer = self.inner + 7 * self.ui_scale
 		self.ring = batch_for_shader(self.shader, 'TRIS', {'pos': sector(self.center, self.inner, outer, 0, math.tau)})
 		outline = sector(self.center, max(0, self.inner - self.ui_scale), self.inner, 0, math.tau)
@@ -594,14 +645,14 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 			button = next((button for button in self.buttons if button.index == self.selected), None)
 			if button:
 				if self.highlight_index != self.selected:
-					verts, colors = button_geometry(button.rect, self.roundness, theme, True, button.entry.enabled)
+					verts, colors = button_geometry(button.rect, self.roundness, theme, True)
 					self.highlight_batch = batch_for_shader(self.color_shader, 'TRIS', {'pos': verts, 'color': colors})
 					self.highlight_index = self.selected
 				self.color_shader.bind()
 				self.highlight_batch.draw(self.color_shader)
 			blf.size(0, self.font_size)
 			for button in self.buttons:
-				color = tuple(theme.text_sel if button.index == self.selected else theme.text) + (1 if button.entry.enabled else 0.45,)
+				color = tuple(theme.text_sel if button.index == self.selected else theme.text) + (1,)
 				if button.icon_batch:
 					self.color_shader.bind()
 					button.icon_batch.draw(self.color_shader)
@@ -622,37 +673,49 @@ class UTG_OT_radial_favorites(bpy.types.Operator):
 				batch.draw(self.shader)
 			self.shader.uniform_float('color', tuple(theme.outline))
 			self.ring_outline.draw(self.shader)
-			status = self.query
-			if not self.filtered:
-				status = 'No matches' if self.entries else 'None in this mode. Right click and "Add to Quick Favorites" to see them here!'
-				if self.entries and self.query:
-					status += ': ' + self.query
-			elif self.selected >= 0:
-				entry = self.filtered[self.selected]
-				if not entry.enabled:
-					status = entry.label + ' — Unavailable'
-				elif entry.native_only:
-					status = entry.label + ' — Open native menu'
-			if self.pages > 1:
-				status = f'{self.page + 1} / {self.pages}' + ('  ·  ' + status if status else '')
-			if status:
-				width = max(24 * self.ui_scale, 2 * min(self.footer_x - self.bounds[0], self.bounds[1] - self.footer_x) - 24 * self.ui_scale)
-				x, y = self.footer_x, self.footer_y
-				lines = [fit_text(status, width)]
-				if not self.entries:
-					width = max(self.font_size, self.bounds[1] - self.bounds[0] - 24 * self.ui_scale)
-					lines = wrap_label(status, width)
-					half_width = max(blf.dimensions(0, line)[0] for line in lines) / 2
-					x = min(max(x, self.bounds[0] + half_width + 12 * self.ui_scale), self.bounds[1] - half_width - 12 * self.ui_scale)
-					y = min(max(y, self.font_size + (len(lines) - 1) * self.font_size * 1.25), self.region.height - self.font_size)
-				for index, line in enumerate(lines):
-					text_at(line, x, y - index * self.font_size * 1.25, tuple(theme.text) + (1,))
+			self.draw_tooltip(context)
 		finally:
 			gpu.state.blend_set(blend)
 			gpu.state.depth_test_set(depth)
 
+	def draw_tooltip(self, context):
+		button = next((button for button in self.buttons if button.index == self.selected
+			and button.rect[0] <= self.mouse.x <= button.rect[2] and button.rect[1] <= self.mouse.y <= button.rect[3]), None)
+		if button is None:
+			self.tooltip_index, self.tooltip = -1, None
+			return
+		font_size = max(11, context.preferences.ui_styles[0].tooltip.points) * self.ui_scale
+		blf.size(0, font_size)
+		if self.tooltip_index != button.index:
+			self.tooltip_index, self.tooltip = button.index, None
+			if not hasattr(button.entry, 'tooltip'):
+				button.entry.tooltip = tooltip_text(context, button.entry)
+			if button.entry.tooltip:
+				padding = 10 * self.ui_scale
+				width = max(font_size, min(480 * self.ui_scale, self.bounds[1] - self.bounds[0] - 4 * padding))
+				lines = [line for text in button.entry.tooltip for line in wrap_label(text, width)]
+				width = max(blf.dimensions(0, line)[0] for line in lines) + 2 * padding
+				height = len(lines) * font_size * 1.3 + 2 * padding
+				x = min(max(button.rect[0], self.bounds[0] + padding), self.bounds[1] - width - padding)
+				y = button.rect[1] - height - 6 * self.ui_scale
+				if y < padding:
+					y = button.rect[3] + 6 * self.ui_scale
+				y = min(max(y, padding), self.region.height - height - padding)
+				rect = x, y, x + width, y + height
+				theme = context.preferences.themes[0].user_interface.wcol_tooltip
+				vertices, colors = button_geometry(rect, 4 * self.ui_scale, theme)
+				self.tooltip = SimpleNamespace(rect=rect, lines=lines, x=x + padding, y=y + height - padding - font_size,
+					background=batch_for_shader(self.color_shader, 'TRIS', {'pos': vertices, 'color': colors}))
+		if self.tooltip:
+			self.color_shader.bind()
+			self.tooltip.background.draw(self.color_shader)
+			blf.color(0, *context.preferences.themes[0].user_interface.wcol_tooltip.text, 1)
+			for i, line in enumerate(self.tooltip.lines):
+				blf.position(0, self.tooltip.x, self.tooltip.y - i * font_size * 1.3, 0)
+				blf.draw(0, line)
+
 	def activate(self, context):
-		if self.selected < 0 or not self.filtered[self.selected].enabled:
+		if self.selected < 0:
 			return {'RUNNING_MODAL'}
 		entry = self.filtered[self.selected]
 		self.finish()

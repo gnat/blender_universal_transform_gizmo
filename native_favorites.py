@@ -157,7 +157,7 @@ class Bridge:
 		return {text(prop.name): self.property_value(prop)
 				for prop in linked(self.schema.ctype('IDProperty'), address) if not prop.flag & 128}
 
-	def entries(self, context):
+	def menus(self, context):
 		user = self.user(context)
 		mode = {'OBJECT': 'objectmode', 'EDIT_MESH': 'mesh_edit', 'POSE': 'posemode'}.get(context.mode)
 		if mode is None:
@@ -165,34 +165,39 @@ class Bridge:
 		spaces = context.area.bl_rna.properties['type'].enum_items
 		types = [spaces[context.area.type].value, spaces['TOPBAR'].value, spaces['PROPERTIES'].value]
 		menus = list(linked(self.schema.ctype('bUserMenu'), user.user_menus.first))
-		entries = []
 		for space in types:
 			for menu in menus:
-				if integer(menu.space_type) != space or text(menu.context) != mode:
+				if integer(menu.space_type) == space and text(menu.context) == mode:
+					yield menu
+
+	def has_entries(self, context, predicate=None):
+		return any(predicate(context, entry) if predicate else True for entry in self.entries(context, with_properties=False))
+
+	def entries(self, context, with_properties=True):
+		for menu in self.menus(context):
+			for item in linked(self.schema.ctype('bUserMenuItem'), menu.items.first):
+				kind = integer(item.type)
+				if kind == 1:
 					continue
-				for item in linked(self.schema.ctype('bUserMenuItem'), menu.items.first):
-					kind = integer(item.type)
-					if kind == 1:
-						continue
-					address = ctypes.addressof(item)
-					entry = {'label': text(item.ui_name), 'kind': kind, 'key': f'{ctypes.addressof(menu):x}:{address:x}'}
-					if kind == 2:
-						data = self.schema.ctype('bUserMenuItem_Op').from_address(address)
-						entry.update(operator=text(data.op_idname), field=text(data.op_prop_enum), call_context=integer(data.opcontext))
+				address = ctypes.addressof(item)
+				entry = {'label': text(item.ui_name), 'kind': kind, 'key': f'{ctypes.addressof(menu):x}:{address:x}'}
+				if kind == 2:
+					data = self.schema.ctype('bUserMenuItem_Op').from_address(address)
+					entry.update(operator=text(data.op_idname), field=text(data.op_prop_enum), call_context=integer(data.opcontext))
+					if with_properties:
 						try:
 							entry['properties'] = self.property_value(self.schema.ctype('IDProperty').from_address(data.prop)) if data.prop else {}
 						except (ValueError, TypeError, KeyError) as error:
 							entry['error'] = str(error)
-					elif kind == 3:
-						data = self.schema.ctype('bUserMenuItem_Menu').from_address(address)
-						entry['menu'] = text(data.mt_idname)
-					elif kind == 4:
-						data = self.schema.ctype('bUserMenuItem_Prop').from_address(address)
-						entry.update(path=text(data.context_data_path), field=text(data.prop_id), index=data.prop_index)
-					else:
-						continue
-					entries.append(entry)
-		return entries
+				elif kind == 3:
+					data = self.schema.ctype('bUserMenuItem_Menu').from_address(address)
+					entry['menu'] = text(data.mt_idname)
+				elif kind == 4:
+					data = self.schema.ctype('bUserMenuItem_Prop').from_address(address)
+					entry.update(path=text(data.context_data_path), field=text(data.prop_id), index=data.prop_index)
+				else:
+					continue
+				yield entry
 
 	def remove(self, context, key):
 		entry = next((entry for entry in self.entries(context) if entry['key'] == key), None)
@@ -224,7 +229,22 @@ def entries(context):
 	global _BRIDGE
 	if _BRIDGE is None:
 		_BRIDGE = Bridge()
-	return _BRIDGE.entries(context)
+	return list(_BRIDGE.entries(context))
+
+def has_entries(context, predicate=None):
+	global _BRIDGE
+	if _BRIDGE is None:
+		_BRIDGE = Bridge()
+	return _BRIDGE.has_entries(context, predicate)
+
+def popup_regions(context):
+	global _BRIDGE
+	if _BRIDGE is None:
+		_BRIDGE = Bridge()
+	schema = _BRIDGE.schema
+	screen = schema.ctype('bScreen').from_address(context.window.screen.as_pointer())
+	return {ctypes.addressof(region): (region.winrct.xmin, region.winrct.ymin, region.winrct.xmax, region.winrct.ymax)
+		for region in linked(schema.ctype('ARegion'), screen.regionbase.first)}
 
 def remove(context, key):
 	if _BRIDGE is None:

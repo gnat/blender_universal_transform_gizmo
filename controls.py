@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import ast
 import bpy
+import blf
+import gpu
 from bpy.props import BoolProperty, EnumProperty, FloatProperty
+from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 from . import settings, interaction, gizmos, favorites
 from . import context as ctx
 
 ICON_SIZE = 24.0
+_SEARCHES = []
 
 KINDS = (
 	('VISIBILITY', 'Gizmo Visibility', 'Show or hide the gizmo while keeping its visibility button'),
@@ -65,7 +69,8 @@ def ordered_kinds(preferences):
 
 def visible_kinds(context, preferences):
 	return [kind for kind in ordered_kinds(preferences) if getattr(preferences, VISIBILITY[kind])
-			and (kind != 'PROPORTIONAL' or proportional_property(context) is not None)]
+			and (kind != 'PROPORTIONAL' or proportional_property(context) is not None)
+			and (kind != 'QUICK_FAVORITES' or favorites.available(context))]
 
 def state(context, kind):
 	tool_settings = context.scene.tool_settings
@@ -208,8 +213,103 @@ class MenuLauncher:
 			return self.execute(context)
 		return {'RUNNING_MODAL'}
 
+class SearchNote:
+	def __init__(self, context, regions):
+		self.window, self.area, self.region = context.window, context.area, context.region
+		self.screen, self.regions = context.window.screen, regions
+		self.handler, self.bounds = None, None
+		self.scale = context.preferences.system.ui_scale
+		self.font_size = 10 * self.scale
+		self.shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+		_SEARCHES.append(self)
+		bpy.app.timers.register(self, first_interval=0.05)
+
+	def __call__(self):
+		try:
+			if self.window.screen != self.screen or self.area.type != 'VIEW_3D':
+				self.finish()
+				return None
+			with bpy.context.temp_override(window=self.window, area=self.area, region=self.region):
+				popups = favorites.native_favorites.popup_regions(bpy.context)
+			rects = [rect for address, rect in popups.items() if address in self.regions]
+			if not rects:
+				self.finish()
+				return None
+			bounds = min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects)
+			if bounds != self.bounds:
+				self.layout(bounds)
+				if self.handler is None:
+					self.handler = bpy.types.SpaceView3D.draw_handler_add(self.draw, (), 'WINDOW', 'POST_PIXEL')
+				self.area.tag_redraw()
+		except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, KeyError, OSError):
+			self.finish()
+			return None
+		return 0.1
+
+	def layout(self, bounds):
+		self.bounds = bounds
+		scale = self.scale
+		blf.size(0, self.font_size)
+		with bpy.context.temp_override(window=self.window, area=self.area, region=self.region):
+			left, right = favorites.viewport_bounds(bpy.context)
+		width = max(self.font_size, min(bounds[2] - bounds[0] - 24 * scale, right - left - 32 * scale))
+		self.lines = favorites.wrap_label('Right click and "Add to Quick Favorites" to add to gizmo pie menu.', width)
+		width = max(blf.dimensions(0, line)[0] for line in self.lines) + 16 * scale
+		height = len(self.lines) * self.font_size * 1.25 + 12 * scale
+		x = min(max(bounds[0] - self.region.x + 12 * scale, left + 8 * scale), right - width - 8 * scale)
+		y = bounds[1] - self.region.y - 4 * scale - height
+		if y < 8 * scale:
+			y = bounds[3] - self.region.y + 4 * scale
+		y = min(max(y, 8 * scale), self.region.height - height - 8 * scale)
+		self.rect = x, y, x + width, y + height
+		self.background = batch_for_shader(self.shader, 'TRIS', {'pos': favorites.rounded_rectangle(self.rect, 4 * scale)})
+
+	def draw(self):
+		if bpy.context.area != self.area or bpy.context.region != self.region:
+			return
+		blend = gpu.state.blend_get()
+		try:
+			gpu.state.blend_set('ALPHA')
+			theme = bpy.context.preferences.themes[0].user_interface.wcol_menu_back
+			self.shader.bind()
+			self.shader.uniform_float('color', tuple(theme.inner[:3]) + (0.95,))
+			self.background.draw(self.shader)
+			blf.size(0, self.font_size)
+			for i, line in enumerate(self.lines):
+				favorites.text_at(line, (self.rect[0] + self.rect[2]) / 2,
+					self.rect[3] - self.font_size * (1.1 + i * 1.25), tuple(theme.text) + (1,))
+		finally:
+			gpu.state.blend_set(blend)
+
+	def finish(self):
+		if self.handler is not None:
+			bpy.types.SpaceView3D.draw_handler_remove(self.handler, 'WINDOW')
+			self.handler = None
+		if bpy.app.timers.is_registered(self):
+			bpy.app.timers.unregister(self)
+		if self in _SEARCHES:
+			_SEARCHES.remove(self)
+		try:
+			self.area.tag_redraw()
+		except ReferenceError:
+			pass
+
 def invoke_search(context):
+	for search in list(_SEARCHES):
+		search.finish()
+	if not settings.preferences(context).show_quick_favorites_toggle:
+		bpy.ops.wm.search_menu('INVOKE_DEFAULT')
+		return
+	try:
+		before = favorites.native_favorites.popup_regions(context)
+	except (AttributeError, RuntimeError, TypeError, ValueError, KeyError, OSError):
+		before = None
 	bpy.ops.wm.search_menu('INVOKE_DEFAULT')
+	if before is not None:
+		after = favorites.native_favorites.popup_regions(context)
+		regions = after.keys() - before.keys()
+		if regions:
+			SearchNote(context, regions)
 
 class UTG_OT_search(MenuLauncher, bpy.types.Operator):
 	bl_idname = 'view3d.universal_gizmo_search'
@@ -311,7 +411,7 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 		spacing = (ICON_SIZE + p.button_gap) * ui_scale
 		margin = radius + 6
 		if 'QUICK_FAVORITES' in visible:
-			margin = max(margin, (max(1, context.preferences.view.pie_menu_threshold) * 1.5 + 8) * ui_scale + 2)
+			margin = max(margin, favorites.pie_inner_radius(context) + 11 * ui_scale)
 		left, right = margin, context.region.width - margin
 		for region in context.area.regions:
 			if region.type == 'UI' and not context.space_data.show_region_ui:
@@ -357,7 +457,11 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 			position += basis.col[1] * ((y - point.y) * pixel)
 			button.matrix_basis = Matrix.Translation(position)
 			if kind == 'QUICK_FAVORITES':
-				self.quick_favorites_properties.anchor_x = x + visible.index(kind) * spacing
-				self.quick_favorites_properties.anchor_y = y
+				self.quick_favorites_properties.anchor_x = x + visible.index(kind) * spacing + 2 * ui_scale
+				self.quick_favorites_properties.anchor_y = y + 2 * ui_scale
+
+def shutdown():
+	for search in list(_SEARCHES):
+		search.finish()
 
 CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_OT_move_button, UTG_OT_search, UTG_OT_quick_favorites, UTG_GGT_controls)
