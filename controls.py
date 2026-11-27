@@ -51,8 +51,15 @@ def proportional_property(context):
 	if context.mode == 'EDIT_MESH':
 		return 'use_proportional_edit'
 
+def ordered_kinds(preferences):
+	kinds = []
+	for kind in preferences.toggle_order.split(',') + list(VISIBILITY):
+		if kind in VISIBILITY and kind not in kinds:
+			kinds.append(kind)
+	return kinds
+
 def visible_kinds(context, preferences):
-	return [kind for kind, name in VISIBILITY.items() if getattr(preferences, name)
+	return [kind for kind in ordered_kinds(preferences) if getattr(preferences, VISIBILITY[kind])
 			and (kind != 'PROPORTIONAL' or proportional_property(context) is not None)]
 
 def state(context, kind):
@@ -150,6 +157,31 @@ class UTG_OT_cycle_setting(bpy.types.Operator):
 
 	def execute(self, context):
 		cycle(context, self.setting, self.reverse)
+		return {'FINISHED'}
+
+class UTG_OT_move_button(bpy.types.Operator):
+	bl_idname = 'view3d.universal_gizmo_move_button'
+	bl_label = 'Reorder Transform Mode Button'
+	bl_options = {'INTERNAL'}
+
+	button: EnumProperty(items=KINDS, options={'HIDDEN', 'SKIP_SAVE'})
+	up: BoolProperty(default=True, options={'HIDDEN', 'SKIP_SAVE'})
+
+	@classmethod
+	def description(cls, context, properties):
+		label = next(item[1] for item in KINDS if item[0] == properties.button)
+		return f'Move {label} {"up" if properties.up else "down"}'
+
+	def execute(self, context):
+		p = settings.preferences(context)
+		kinds = ordered_kinds(p)
+		index = kinds.index(self.button)
+		target = index + (-1 if self.up else 1)
+		if not 0 <= target < len(kinds):
+			return {'CANCELLED'}
+		kinds[index], kinds[target] = kinds[target], kinds[index]
+		p.toggle_order = ','.join(kinds)
+		context.preferences.is_dirty = True
 		return {'FINISHED'}
 
 class UTG_OT_quick_favorites(bpy.types.Operator):
@@ -294,4 +326,4 @@ class UTG_GGT_controls(bpy.types.GizmoGroup):
 			position += basis.col[1] * ((y - point.y) * pixel)
 			button.matrix_basis = Matrix.Translation(position)
 
-CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_OT_quick_favorites, UTG_GGT_controls)
+CLASSES = (UTG_OT_toggle_visibility, UTG_OT_cycle_setting, UTG_OT_move_button, UTG_OT_quick_favorites, UTG_GGT_controls)

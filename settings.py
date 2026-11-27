@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, StringProperty
 from . import keymaps
 from . import context as ctx
 
@@ -67,6 +67,7 @@ class _Defaults:
 	show_radians = False
 	toggle_distance = 1.0
 	toggle_vertical_offset = 1.0
+	toggle_order = ''
 	show_visibility_toggle = True
 	show_orientation_toggle = True
 	show_pivot_toggle = False
@@ -104,35 +105,36 @@ def draw_appearance(layout, p):
 	col.prop(p, 'center_radius')
 	col.prop(p, 'center_line_width')
 	col.prop(p, 'font_size')
+	col.prop(p, 'toggle_distance')
+	col.prop(p, 'toggle_vertical_offset')
 
 def draw_toggles(layout, p):
+	from . import controls
+
 	layout.label(text='Transform Mode Buttons')
 	col = layout.column(align=True)
 	col.use_property_split = False
-	col.prop(p, 'show_visibility_toggle')
-	col.prop(p, 'show_quick_favorites_toggle')
-	col.prop(p, 'show_orientation_toggle')
-	row = col.row()
-	row.enabled = p.show_orientation_toggle
-	row.alignment = 'LEFT'
-	row.scale_x = 1.0
-	row.scale_y = 1.0
-	for identifier, name, description, icon, value in ORIENTATION_ITEMS:
-		row.prop(p, f'orientation_{identifier.lower()}', text='', icon=icon, toggle=True)
-	col.prop(p, 'show_pivot_toggle')
-	row = col.row()
-	row.enabled = p.show_pivot_toggle
-	row.alignment = 'LEFT'
-	row.scale_x = 1.0
-	row.scale_y = 1.0
-	for identifier, name, description, icon, value in PIVOT_ITEMS:
-		row.prop(p, f'pivot_{identifier.lower()}', text='', icon=icon, toggle=True)
-	col.prop(p, 'show_snap_toggle')
-	col.prop(p, 'show_proportional_toggle')
-	col = layout.column(align=True)
-	col.use_property_split = True
-	col.prop(p, 'toggle_distance', text='Offset Width')
-	col.prop(p, 'toggle_vertical_offset', text='Offset Height')
+	kinds = controls.ordered_kinds(p)
+	for index, kind in enumerate(kinds):
+		name = controls.VISIBILITY[kind]
+		row = col.row(align=True)
+		row.prop(p, name)
+		for up, icon in ((True, 'TRIA_UP'), (False, 'TRIA_DOWN')):
+			arrow = row.row(align=True)
+			arrow.enabled = index > 0 if up else index < len(kinds) - 1
+			properties = arrow.operator('view3d.universal_gizmo_move_button', text='', icon=icon)
+			properties.button = kind
+			properties.up = up
+		if kind in {'ORIENTATION', 'PIVOT'}:
+			row = col.row()
+			row.enabled = getattr(p, name)
+			row.alignment = 'LEFT'
+			row.scale_x = 1.0
+			row.scale_y = 1.0
+			items = ORIENTATION_ITEMS if kind == 'ORIENTATION' else PIVOT_ITEMS
+			prefix = 'orientation' if kind == 'ORIENTATION' else 'pivot'
+			for identifier, name, description, icon, value in items:
+				row.prop(p, f'{prefix}_{identifier.lower()}', text='', icon=icon, toggle=True)
 
 class UTG_Preferences(bpy.types.AddonPreferences):
 	bl_idname = PACKAGE
@@ -168,10 +170,12 @@ class UTG_Preferences(bpy.types.AddonPreferences):
 	fade_inactive: BoolProperty(name='Fade Other Handles During Drag', default=True, update=redraw)
 	show_radians: BoolProperty(name='Show Radians', default=_Defaults.show_radians,
 								description='Show radians alongside degrees in rotation readouts', update=redraw)
-	toggle_distance: FloatProperty(name='Offset Width', default=1.0, min=0.5, max=8,
+	toggle_distance: FloatProperty(name='Button Offset Width', default=1.0, min=0.5, max=8,
 								description='Distance of the toggle strip from the gizmo center in gizmo units', update=redraw)
-	toggle_vertical_offset: FloatProperty(name='Offset Height', default=1.0, min=-8, max=8,
+	toggle_vertical_offset: FloatProperty(name='Button Offset Height', default=1.0, min=-8, max=8,
 											description='Vertical offset of the first toggle button from the gizmo center in gizmo units', update=redraw)
+	toggle_order: StringProperty(name='Transform Mode Button Order', default=_Defaults.toggle_order,
+								options={'HIDDEN'}, update=redraw)
 	show_visibility_toggle: BoolProperty(name='Gizmo Visibility', default=True,
 									description='Keep a visibility button available when the gizmo is hidden', update=redraw)
 	show_orientation_toggle: BoolProperty(name='Transform Orientation', default=True, update=redraw)
