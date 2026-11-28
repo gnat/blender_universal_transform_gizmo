@@ -1,0 +1,83 @@
+{
+	"format": "universal_transform_gizmo.quick_favorites",
+	"version": 1,
+	"items": [
+		{
+			"editor": "VIEW_3D",
+			"context": "objectmode",
+			"kind": "OPERATOR",
+			"label": "Apply All Transforms",
+			"idname": "object.transform_apply",
+			"props": {
+				"location": true,
+				"rotation": true,
+				"scale": true
+			},
+			"opcontext": "INVOKE_DEFAULT"
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "objectmode",
+			"kind": "OPERATOR",
+			"label": "Geometry to Origin",
+			"idname": "object.origin_set",
+			"props": {
+				"type": "GEOMETRY_ORIGIN"
+			}
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "objectmode",
+			"kind": "OPERATOR",
+			"label": "Toggle Quad View",
+			"idname": "screen.region_quadview"
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "mesh_edit",
+			"kind": "OPERATOR",
+			"label": "Subdivide",
+			"idname": "mesh.subdivide"
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "mesh_edit",
+			"kind": "OPERATOR",
+			"label": "Edge Crease",
+			"idname": "transform.edge_crease"
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "mesh_edit",
+			"kind": "OPERATOR",
+			"label": "Loop Cut and Slide",
+			"idname": "mesh.loopcut_slide",
+			"props": {
+				"TRANSFORM_OT_edge_slide": {
+					"release_confirm": false
+				}
+			}
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "mesh_edit",
+			"kind": "OPERATOR",
+			"label": "Separate",
+			"idname": "mesh.separate"
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "mesh_edit",
+			"kind": "OPERATOR",
+			"label": "Grid Fill",
+			"idname": "mesh.fill_grid"
+		},
+		{
+			"editor": "VIEW_3D",
+			"context": "mesh_edit",
+			"kind": "OPERATOR",
+			"label": "Toggle Quad View",
+			"idname": "screen.region_quadview"
+		}
+	]
+}

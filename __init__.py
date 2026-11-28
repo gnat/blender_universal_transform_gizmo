@@ -2,10 +2,10 @@
 """Universal Transform Gizmo"""
 
 import bpy
-from . import settings, interaction, gizmos, favorites, controls, keymaps, context
+from . import settings, interaction, gizmos, favorites, favorites_io, controls, keymaps, context
 
 # Blender picks groups in registration order and draws them in reverse.
-_CLASSES = (*settings.CLASSES, *interaction.CLASSES, *gizmos.CLASSES, *favorites.CLASSES, *controls.CLASSES,
+_CLASSES = (*settings.CLASSES, *interaction.CLASSES, *gizmos.CLASSES, *favorites.CLASSES, *favorites_io.CLASSES, *controls.CLASSES,
 			gizmos.UTG_GGT_trackball, *keymaps.CLASSES)
 
 def register():

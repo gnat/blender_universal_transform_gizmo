@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, StringProperty
-from . import keymaps
+from . import keymaps, favorites_io
 from . import context as ctx
 
 PACKAGE = __package__
@@ -211,6 +211,8 @@ class UTG_Preferences(bpy.types.AddonPreferences):
 		draw_appearance(self.layout, self)
 		self.layout.separator()
 		draw_toggles(self.layout, self)
+		self.layout.separator()
+		favorites_io.draw(self.layout)
 
 class UTG_OT_reset(bpy.types.Operator):
 	bl_idname = 'view3d.universal_gizmo_reset'
@@ -247,6 +249,8 @@ class UTG_PT_main(bpy.types.Panel):
 		draw_appearance(layout.column(), p)
 		layout.separator()
 		draw_toggles(layout.column(), p)
+		layout.separator()
+		favorites_io.draw(layout.column())
 
 def draw_header(self, context):
 	if context.mode in ctx.SUPPORTED_MODES:
